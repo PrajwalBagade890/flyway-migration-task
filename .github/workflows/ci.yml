@@ -1,0 +1,36 @@
+name: Flyway migration CI
+on: [push, pull_request]
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: migrationdb
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/migrationdb
+      DB_USER: app
+      DB_PASSWORD: app
+      PGPASSWORD: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify clean database
+        run: test "$(psql -h localhost -U app -d migrationdb -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")" = 0
+      - name: Apply migrations
+        run: mvn -B flyway:migrate
+      - name: Validate migrations
+        run: mvn -B flyway:validate
+      - name: Verify repeat migration is safe
+        run: mvn -B flyway:migrate
+      - name: Integration tests
+        run: mvn -B verify
